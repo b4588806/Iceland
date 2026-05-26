@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>北歐雙國 · 極光紀實 | 質感旅程手冊</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <!-- Google Fonts: Noto Sans TC (內文) & Noto Serif TC (標題) -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Noto+Serif+TC:wght@400;600;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg-color: #F9F8F6;
+            --text-main: #34495E;
+            --text-light: #7F8C8D;
+            --accent-green: #6B8E85;
+            --accent-camel: #D4A373;
+            --accent-blue: #7BA7B5;
+            --border-color: #E8E6E1;
+        }
+
+        body { 
+            font-family: 'Noto Sans TC', sans-serif; 
+            background-color: var(--bg-color); 
+            color: var(--text-main);
+            overflow-x: hidden;
+        }
+        
+        .font-serif { font-family: 'Noto Serif TC', serif; }
+
+        /* 地圖載具圖標 (優化陰影與層級) */
+        .vehicle-pin {
+            background: #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15), 0 2px 4px rgba(0, 0, 0, 0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            border: 2px solid #fff;
+            z-index: 1000 !important;
+        }
+
+        /* 告示牌 popup (圓潤、毛玻璃質感) */
+        .custom-popup .leaflet-popup-content-wrapper {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(8px);
+            padding: 2px;
+        }
+        .custom-popup .leaflet-popup-tip { background: rgba(255, 255, 255, 0.95); }
+        .custom-popup .leaflet-popup-content { margin: 10px 14px; }
+
+        /* 自訂滾動條 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #D0C9C0; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #A39E96; }
+
+        /* 時間軸裝飾線 */
+        .timeline-line::before {
+            content: '';
+            position: absolute;
+            left: 20px;
+            top: 24px;
+            bottom: -24px;
+            width: 1px;
+            background: var(--border-color);
+            z-index: 0;
+        }
+        .timeline-item:last-child .timeline-line::before { display: none; }
+
+        /* 預算表格斑馬紋與圓角 */
+        .budget-table tr:nth-child(even) { background-color: #F4F2ED; }
+        .budget-table th { border-bottom: 2px solid var(--accent-camel); }
+    </style>
+</head>
+<body class="antialiased">
+
+    <!-- 頂部導航 -->
+    <header class="fixed w-full top-0 bg-white/90 backdrop-blur-md border-b border-[#E8E6E1] px-6 py-4 flex justify-between items-center z-[2000] transition-all">
+        <div class="flex items-center space-x-3">
+            <span class="text-xl">🕊️</span>
+            <h1 class="text-lg font-serif font-black tracking-widest text-[#2C3E50]">AURORA DIARY</h1>
+        </div>
+        <div class="hidden sm:block text-xs font-bold text-[#7F8C8D] tracking-[0.2em] uppercase">
+            10.15 - 10.24 · Iceland & Finland
+        </div>
+    </header>
+
+    <!-- 區塊 1：地圖動態封面 (Hero Section) -->
+    <section class="relative w-full h-[60vh] mt-[68px] bg-[#EAE7E2] overflow-hidden group">
+        <div id="map" class="absolute inset-0 z-0"></div>
+        
+        <!-- 封面文字與播放按鈕 (播放時自動隱藏) -->
+        <div id="cover-overlay" class="absolute inset-0 bg-black/20 flex flex-col items-center justify-center z-10 transition-opacity duration-700 backdrop-blur-[2px]">
+            <h2 class="text-white text-3xl md:text-5xl font-serif font-black tracking-widest drop-shadow-md mb-4 text-center">
+                北歐極光紀實
+            </h2>
+            <p class="text-white/90 text-sm md:text-base tracking-[0.3em] font-medium drop-shadow mb-8 uppercase">
+                The Ultimate Arctic Adventure
+            </p>
+            <button id="start-btn" class="bg-white/95 hover:bg-white text-[#2C3E50] font-serif font-bold px-8 py-3.5 rounded-full shadow-xl transition-transform active:scale-95 flex items-center space-x-3 group-hover:-translate-y-1 opacity-0 pointer-events-none transition-opacity duration-300">
+                <!-- 按鈕預設隱藏，待首次播放完畢後才會顯示為 Replay 按鈕 -->
+                <span>啟動路線預演</span>
+                <span class="text-lg">▶</span>
+            </button>
+        </div>
+
+        <!-- 播放期間顯示的大字報 -->
+        <div id="center-title" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center z-[1000] pointer-events-none opacity-0 transition-opacity duration-700">
+            <div class="bg-white/95 backdrop-blur-xl px-10 py-6 rounded-3xl shadow-2xl border border-white">
+                <h1 class="text-3xl font-serif font-black text-[#2C3E50]" id="title-text">冰島環島開始</h1>
+                <div class="w-10 h-1 bg-[#D4A373] mx-auto mt-3 mb-2 rounded-full"></div>
+                <p class="text-sm text-[#7F8C8D] font-medium tracking-widest" id="subtitle-text">Day 2</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 主要內容區 -->
+    <main class="max-w-5xl mx-auto px-6 py-16 space-y-20">
+
+        <!-- 區塊 2：旅行總覽與預算 -->
+        <section>
+            <div class="text-center mb-12">
+                <span class="text-[#D4A373] text-sm font-bold tracking-[0.2em] uppercase mb-2 block">Trip Overview</span>
+                <h2 class="text-3xl font-serif font-bold text-[#2C3E50]">預算與花費總覽</h2>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-[#E8E6E1] overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse budget-table">
+                        <thead>
+                            <tr class="bg-[#FCFBF9]">
+                                <th class="py-4 px-6 font-serif font-bold text-[#34495E] w-1/3">分類與項目</th>
+                                <th class="py-4 px-6 font-serif font-bold text-[#34495E]">單人預估 (NTD)</th>
+                                <th class="py-4 px-6 font-serif font-bold text-[#34495E] hidden md:table-cell">備註說明</th>
+                            </tr>
+                        </thead>
+                        <tbody class="text-sm font-medium text-[#5D6D7E]">
+                            <!-- 交通 -->
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">✈️</span>冰島來回機票 (台北 ↔ KEF)</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$36,000</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">邱*2、珊*4 刷卡</td>
+                            </tr>
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">✈️</span>芬蘭跳島機票 (KEF ↔ 芬蘭)</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$18,200</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">憲 刷卡</td>
+                            </tr>
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">🚙</span>冰島租車 Lotus 自駕</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$11,000</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">珊 刷卡分攤</td>
+                            </tr>
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">🚆</span>VR 北極光夜行列車 PYO 266</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$2,500</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">臥鋪車廂</td>
+                            </tr>
+                            <!-- 體驗 -->
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">🛶</span>冰川湖划船 Jökulsárlón</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$4,500</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">近距離看浮冰</td>
+                            </tr>
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">♨️</span>Blue Lagoon + Sky Lagoon</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$9,000</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">各 $4,500</td>
+                            </tr>
+                            <!-- 住宿 -->
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">🏨</span>冰島住宿總計</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$18,970</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">含膠囊、別墅、東部民宿</td>
+                            </tr>
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">✨</span>芬蘭 Glass Resort 玻璃屋 (2晚)</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$15,200</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">極致奢華享受</td>
+                            </tr>
+                            <!-- 手續費 -->
+                            <tr>
+                                <td class="py-4 px-6"><span class="mr-2">💳</span>跨國刷卡手續費</td>
+                                <td class="py-4 px-6 font-bold text-[#2C3E50]">$630</td>
+                                <td class="py-4 px-6 hidden md:table-cell text-xs">海外消費預估手續費</td>
+                            </tr>
+                        </tbody>
+                        <tfoot class="bg-[#6B8E85] text-white">
+                            <tr>
+                                <td class="py-4 px-6 font-serif font-bold text-lg tracking-wider">預估總計花費 (未含餐)</td>
+                                <td class="py-4 px-6 font-serif font-bold text-2xl">$116,000</td>
+                                <td class="py-4 px-6 hidden md:table-cell"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 區塊 3：每日詳細行程 -->
+        <section>
+            <div class="text-center mb-12">
+                <span class="text-[#D4A373] text-sm font-bold tracking-[0.2em] uppercase mb-2 block">Daily Itinerary</span>
+                <h2 class="text-3xl font-serif font-bold text-[#2C3E50]">行程日誌</h2>
+            </div>
+
+            <div class="max-w-3xl mx-auto space-y-10">
+                <!-- Day 1 -->
+                <div class="relative timeline-item">
+                    <div class="timeline-line"></div>
+                    <div class="flex items-start space-x-6 relative z-10">
+                        <div class="w-10 h-10 rounded-full bg-[#EAE7E2] border-4 border-white flex-shrink-0 flex items-center justify-center text-sm shadow-sm">🛫</div>
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E8E6E1] flex-1">
+                            <div class="flex justify-between items-end mb-4 border-b border-[#E8E6E1] pb-3">
+                                <div>
+                                    <h3 class="font-serif font-bold text-xl text-[#2C3E50]">Day 01 | 冰島初見</h3>
+                                    <p class="text-xs text-[#7F8C8D] mt-1 font-bold tracking-wider">10 / 15 (週四)</p>
+                                </div>
+                                <span class="bg-[#F4F2ED] text-[#7BA7B5] px-3 py-1 rounded-full text-xs font-bold">落地與整頓</span>
+                            </div>
+                            
+                            <!-- 航班資訊卡片 -->
+                            <div class="mb-5 bg-[#FAFAFA] p-5 rounded-xl border border-[#E8E6E1] space-y-3 shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+                                <div class="text-xs font-bold text-[#D4A373] tracking-widest uppercase mb-4 text-center border-b border-[#E8E6E1] pb-2">Outbound Flights / 去程航班</div>
+                                
+                                <!-- Leg 1 -->
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">00:30</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">TPE 台北</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#7BA7B5] mb-1 tracking-wider">阿聯酋 EK387</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">8h 45m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg">05:15</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">DXB 杜拜</div></div>
+                                </div>
+                                
+                                <!-- Transit 1 -->
+                                <div class="flex justify-center my-2">
+                                    <span class="bg-[#F4F2ED] text-[#D4A373] text-[10px] font-bold px-3 py-1 rounded-full border border-[#E8E6E1]">
+                                        ⏱️ 杜拜轉機：2 小時 10 分鐘
+                                    </span>
+                                </div>
+                                
+                                <!-- Leg 2 -->
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">07:25</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">DXB 杜拜</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#7BA7B5] mb-1 tracking-wider">阿聯酋 EK161</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">7h 55m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg">12:20</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">DUB 都柏林</div></div>
+                                </div>
+
+                                <!-- Transit 2 -->
+                                <div class="flex justify-center my-2">
+                                    <span class="bg-[#F4F2ED] text-[#D4A373] text-[10px] font-bold px-3 py-1 rounded-full border border-[#E8E6E1]">
+                                        ⏱️ 都柏林轉機：1 小時 55 分鐘
+                                    </span>
+                                </div>
+
+                                <!-- Leg 3 -->
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">14:15</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">DUB 都柏林</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#7BA7B5] mb-1 tracking-wider">阿聯酋 EK3345</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">2h 35m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg text-[#6B8E85]">15:50</div><div class="text-[10px] text-[#6B8E85] font-bold tracking-wider">KEF 冰島</div></div>
+                                </div>
+                            </div>
+
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">16:30</span>
+                                    <span>降落過海關，前往 <a href="https://www.lotuscarrental.is/" target="_blank" class="font-bold text-[#2C3E50] hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Lotus 取車</a>🚙</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">17:30</span>
+                                    <span><a href="https://www.bluelagoon.com/" target="_blank" class="text-[#6B8E85] font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Blue Lagoon 藍湖溫泉</a> (敷火山泥面膜徹底放鬆)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">20:30</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Hagkaup+Garðabær" target="_blank" class="font-bold text-[#2C3E50] hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Hagkaup 24小時量販超市</a>大採買 (推薦現烤烤雞)</span>
+                                </li>
+                                <li class="flex items-start mt-2 pt-2 border-t border-dashed border-[#E8E6E1]">
+                                    <span class="text-[#D4A373] font-bold mr-2">🏨 住宿</span> 
+                                    <a href="https://www.google.com/maps/search/?api=1&query=The+Capsule+City+Hub+Reykjavik" target="_blank" class="font-bold text-[#2C3E50] hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">The Capsule — City Hub (雷市)</a>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Day 2 -->
+                <div class="relative timeline-item">
+                    <div class="timeline-line"></div>
+                    <div class="flex items-start space-x-6 relative z-10">
+                        <div class="w-10 h-10 rounded-full bg-[#EAE7E2] border-4 border-white flex-shrink-0 flex items-center justify-center text-sm shadow-sm">🚙</div>
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E8E6E1] flex-1">
+                            <div class="flex justify-between items-end mb-4 border-b border-[#E8E6E1] pb-3">
+                                <div>
+                                    <h3 class="font-serif font-bold text-xl text-[#2C3E50]">Day 02 | 南岸精華</h3>
+                                    <p class="text-xs text-[#7F8C8D] mt-1 font-bold tracking-wider">10 / 16 (週五)</p>
+                                </div>
+                                <span class="bg-[#F4F2ED] text-[#D4A373] px-3 py-1 rounded-full text-xs font-bold">瀑布與黃金圈</span>
+                            </div>
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">09:00</span>
+                                    <span>快閃黃金圈：<a href="https://www.google.com/maps/search/?api=1&query=Geysir+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Geysir 間歇泉</a> & <a href="https://www.google.com/maps/search/?api=1&query=Gullfoss+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Gullfoss 瀑布</a></span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">12:30</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Seljalandsfoss+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">塞里雅蘭瀑布</a> (著防水裝備直奔水簾洞步道)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">14:00</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Skogafoss+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">斯科加爾瀑布</a> (快閃拍攝彩虹) 🌈</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">15:00</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Dyrholaey+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Dyrhólaey 觀景台</a> (<span class="text-[#D68C7A] font-bold">風極大！下車雙手死抓車門</span>)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">16:30</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Fjadrargljufur+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">羽毛大峽谷</a> (捕捉日落前的 Magic Hour) 🌄</span>
+                                </li>
+                                <li class="flex items-start mt-2 pt-2 border-t border-dashed border-[#E8E6E1]">
+                                    <span class="text-[#D4A373] font-bold mr-2">🏨 住宿</span> 
+                                    <a href="https://www.google.com/maps/search/?api=1&query=Landbrot+Guesthouse+Iceland" target="_blank" class="font-bold text-[#2C3E50] hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Landbrot Guesthouse</a>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Day 3 -->
+                <div class="relative timeline-item">
+                    <div class="timeline-line"></div>
+                    <div class="flex items-start space-x-6 relative z-10">
+                        <div class="w-10 h-10 rounded-full bg-[#EAE7E2] border-4 border-white flex-shrink-0 flex items-center justify-center text-sm shadow-sm">🛶</div>
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E8E6E1] flex-1">
+                            <div class="flex justify-between items-end mb-4 border-b border-[#E8E6E1] pb-3">
+                                <div>
+                                    <h3 class="font-serif font-bold text-xl text-[#2C3E50]">Day 03 | 冰河與峽灣</h3>
+                                    <p class="text-xs text-[#7F8C8D] mt-1 font-bold tracking-wider">10 / 17 (週六)</p>
+                                </div>
+                                <span class="bg-[#F4F2ED] text-[#7BA7B5] px-3 py-1 rounded-full text-xs font-bold">白日夢公路</span>
+                            </div>
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">08:40</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Jokulsarlon+Glacier+Lagoon" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">冰川湖划船體驗</a> & <a href="https://www.google.com/maps/search/?api=1&query=Diamond+Beach+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">鑽石沙灘黑沙灘</a></span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">12:20</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Vestrahorn+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Vestrahorn 蝙蝠山</a> (尋找完美水面鏡面倒影)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">16:20</span>
+                                    <span>翻越 <a href="https://www.google.com/maps/search/?api=1&query=Route+93+Seydisfjordur" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">93 號白日夢冒險王滑板公路</a> 🛹</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">17:05</span>
+                                    <span>Seyðisfjörður 小鎮：<a href="https://www.google.com/maps/search/?api=1&query=Seydisfjardarkirkja+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">彩虹教堂與大道拍照</a></span>
+                                </li>
+                                <li class="flex items-start mt-2 pt-2 border-t border-dashed border-[#E8E6E1]">
+                                    <span class="text-[#D4A373] font-bold mr-2">🏨 住宿</span> 
+                                    <a href="https://hotelaldan.is/" target="_blank" class="font-bold text-[#2C3E50] hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Hotel Aldan</a> (享用頂級羊排晚餐)
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Day 4 -->
+                <div class="relative timeline-item">
+                    <div class="timeline-line"></div>
+                    <div class="flex items-start space-x-6 relative z-10">
+                        <div class="w-10 h-10 rounded-full bg-[#EAE7E2] border-4 border-white flex-shrink-0 flex items-center justify-center text-sm shadow-sm">🌋</div>
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E8E6E1] flex-1">
+                            <div class="flex justify-between items-end mb-4 border-b border-[#E8E6E1] pb-3">
+                                <div>
+                                    <h3 class="font-serif font-bold text-xl text-[#2C3E50]">Day 04 | 北部鑽石圈</h3>
+                                    <p class="text-xs text-[#7F8C8D] mt-1 font-bold tracking-wider">10 / 18 (週日)</p>
+                                </div>
+                                <span class="bg-[#F4F2ED] text-[#D68C7A] px-3 py-1 rounded-full text-xs font-bold">地熱與別墅極光</span>
+                            </div>
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">09:15</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Dettifoss+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">黛提瀑布 Dettifoss</a> (<span class="text-[#D68C7A] font-bold">步道結冰，務必穿冰爪</span>)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">11:00</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Krafla+Viti+Crater" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">克拉夫拉火山</a> (Viti 蒂芬妮藍火山口)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">13:10</span>
+                                    <span><a href="https://www.vogafjosfarmresort.is/" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Vogafjós 牛棚餐廳</a>午餐 (黑麵包與燻鮭魚)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">15:40</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Godafoss+Iceland" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">眾神瀑布</a> (搶日落前最美粉紫柔和光線)</span>
+                                </li>
+                                <li class="flex items-start mt-2 pt-2 border-t border-dashed border-[#E8E6E1]">
+                                    <span class="text-[#D4A373] font-bold mr-2">🏨 住宿</span> 
+                                    <a href="https://www.google.com/maps/search/?api=1&query=Heidin+Homes+Villas+Iceland" target="_blank" class="font-bold text-[#2C3E50] hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Heiðin Homes Villas</a> (<strong class="text-[#6B8E85]">戶外地熱溫水浴缸看極光</strong>)
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Day 5 -->
+                <div class="relative timeline-item">
+                    <div class="timeline-line"></div>
+                    <div class="flex items-start space-x-6 relative z-10">
+                        <div class="w-10 h-10 rounded-full bg-[#EAE7E2] border-4 border-white flex-shrink-0 flex items-center justify-center text-sm shadow-sm">♨️</div>
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E8E6E1] flex-1">
+                            <div class="flex justify-between items-end mb-4 border-b border-[#E8E6E1] pb-3">
+                                <div>
+                                    <h3 class="font-serif font-bold text-xl text-[#2C3E50]">Day 05 | 歸途與療癒</h3>
+                                    <p class="text-xs text-[#7F8C8D] mt-1 font-bold tracking-wider">10 / 19 (週一)</p>
+                                </div>
+                                <span class="bg-[#F4F2ED] text-[#6B8E85] px-3 py-1 rounded-full text-xs font-bold">海景無邊際</span>
+                            </div>
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">11:30</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Deildartunguhver+Thermal+Spring" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Deildartunguhver</a> (97°C 滾燙溫泉源頭)</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">12:45</span>
+                                    <span><a href="https://www.google.com/maps/search/?api=1&query=Geirabakari+Kaffihus" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Borgarnes 小鎮海景麵包店</a>補給</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">16:00</span>
+                                    <span><a href="https://www.skylagoon.com/" target="_blank" class="text-[#6B8E85] font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">Sky Lagoon 天空溫泉</a> (大西洋無邊際日落，七步療癒)</span>
+                                </li>
+                                <li class="flex items-start mt-2 pt-2 border-t border-dashed border-[#E8E6E1]">
+                                    <span class="text-[#D4A373] font-bold mr-2">🏨 住宿</span> 
+                                    <a href="https://www.google.com/maps/search/?api=1&query=The+Capsule+City+Hub+Reykjavik" target="_blank" class="font-bold text-[#2C3E50] hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">The Capsule — City Hub</a>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Day 6-8 Finland -->
+                <div class="relative timeline-item">
+                    <div class="timeline-line"></div>
+                    <div class="flex items-start space-x-6 relative z-10">
+                        <div class="w-10 h-10 rounded-full bg-[#EAE7E2] border-4 border-white flex-shrink-0 flex items-center justify-center text-sm shadow-sm">🎅</div>
+                        <div class="bg-[#FDFBF7] p-6 rounded-2xl shadow-sm border border-[#D4A373]/30 flex-1">
+                            <div class="flex justify-between items-end mb-4 border-b border-[#E8E6E1] pb-3">
+                                <div>
+                                    <h3 class="font-serif font-bold text-xl text-[#2C3E50]">Day 06-08 | 踏入北極圈</h3>
+                                    <p class="text-xs text-[#7F8C8D] mt-1 font-bold tracking-wider">10 / 20 - 10 / 22 (芬蘭篇)</p>
+                                </div>
+                                <span class="bg-[#D4A373] text-white px-3 py-1 rounded-full text-xs font-bold">極致奢華</span>
+                            </div>
+                            
+                            <!-- 芬蘭跳島航班卡片 -->
+                            <div class="mb-5 bg-white p-5 rounded-xl border border-[#D4A373]/20 space-y-3 shadow-sm">
+                                <div class="text-xs font-bold text-[#D4A373] tracking-widest uppercase mb-3 text-center border-b border-[#E8E6E1] pb-2">10/20 Finland Flights / 芬蘭跳島航班</div>
+                                
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">08:35</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">KEF 冰島</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#D4A373] mb-1 tracking-wider">芬蘭航空 AY992</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">3h 25m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg">15:00</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">HEL 赫爾辛基</div></div>
+                                </div>
+                                
+                                <div class="flex justify-center my-2">
+                                    <span class="bg-[#FDFBF7] text-[#D4A373] text-[10px] font-bold px-3 py-1 rounded-full border border-[#D4A373]/30">
+                                        ⏱️ 赫爾辛基轉機：1 小時 00 分鐘
+                                    </span>
+                                </div>
+                                
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">16:00</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">HEL 赫爾辛基</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#D4A373] mb-1 tracking-wider">芬蘭航空 AY535</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">1h 15m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg text-[#6B8E85]">17:15</div><div class="text-[10px] text-[#6B8E85] font-bold tracking-wider">RVN 羅瓦涅米</div></div>
+                                </div>
+                            </div>
+
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#D4A373]">住宿</span>
+                                    <span><a href="https://glassresort.fi/" target="_blank" class="text-[#D4A373] font-bold hover:text-[#2C3E50] underline decoration-[#D4A373]/40 hover:decoration-[#2C3E50] underline-offset-4 transition-colors">Glass Resort 奢華玻璃屋 (連住兩晚)</a> 🏕️</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#D4A373]">活動</span>
+                                    <span><a href="https://santaclausvillage.info/" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">聖誕老人村</a>：跨越北極圈緯度線、聖誕老人合照、直火烤鮭魚</span>
+                                </li>
+                            </ul>
+
+                            <!-- 極光夜車卡片 -->
+                            <div class="mt-5 mb-5 bg-[#F0F5F3] p-5 rounded-xl border border-[#6B8E85]/30 space-y-3 shadow-sm">
+                                <div class="text-xs font-bold text-[#6B8E85] tracking-widest uppercase mb-3 text-center border-b border-[#6B8E85]/20 pb-2">10/22 Arctic Night Train / 極圈臥鋪夜車</div>
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">17:52</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">RVN 羅瓦涅米</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <a href="https://www.vr.fi/en/night-trains" target="_blank" class="text-[10px] font-bold text-[#6B8E85] mb-1 tracking-wider hover:text-[#D4A373] underline decoration-transparent hover:decoration-[#D4A373] underline-offset-2 transition-colors">VR 國鐵 PYO 266</a>
+                                        <div class="w-full h-[2px] bg-[#6B8E85] relative rounded"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">雙層臥鋪 / 12h 35m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg">06:27</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">HEL 赫爾辛基</div></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                 <!-- Day 9-11 End -->
+                 <div class="relative timeline-item">
+                    <div class="flex items-start space-x-6 relative z-10">
+                        <div class="w-10 h-10 rounded-full bg-[#EAE7E2] border-4 border-white flex-shrink-0 flex items-center justify-center text-sm shadow-sm">🏠</div>
+                        <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E8E6E1] flex-1">
+                            <div class="flex justify-between items-end mb-4 border-b border-[#E8E6E1] pb-3">
+                                <div>
+                                    <h3 class="font-serif font-bold text-xl text-[#2C3E50]">Day 09-11 | 尾聲與歸途</h3>
+                                    <p class="text-xs text-[#7F8C8D] mt-1 font-bold tracking-wider">10 / 23 - 10 / 25</p>
+                                </div>
+                                <span class="bg-[#F4F2ED] text-[#7F8C8D] px-3 py-1 rounded-full text-xs font-bold">完美落幕</span>
+                            </div>
+                            
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">10/23</span>
+                                    <span>清晨抵達赫爾辛基，<a href="https://www.google.com/maps/search/?api=1&query=Helsinki+Cathedral" target="_blank" class="font-bold hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-4 transition-colors">市區三大教堂快閃 ⛪</a></span>
+                                </li>
+                            </ul>
+
+                            <!-- 回程航班卡片 (10/23 冰島中轉 + 10/24 歸途) -->
+                            <div class="my-5 bg-[#FAFAFA] p-5 rounded-xl border border-[#E8E6E1] space-y-3 shadow-[inset_0_2px_4px_rgba(0,0,0,0.02)]">
+                                <div class="text-xs font-bold text-[#7BA7B5] tracking-widest uppercase mb-3 text-center border-b border-[#E8E6E1] pb-2">Return Flights / 歸途航班</div>
+                                
+                                <!-- 10/23 返回冰島 -->
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">15:50</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">HEL 赫爾辛基</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#7BA7B5] mb-1 tracking-wider">芬蘭航空 AY993</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">10/23 中轉過夜</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg">16:30</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">KEF 冰島</div></div>
+                                </div>
+
+                                <div class="flex justify-center my-3">
+                                    <span class="bg-[#F4F2ED] text-[#7F8C8D] text-[10px] font-bold px-3 py-1 rounded-full border border-[#E8E6E1]">
+                                        🏨 入住 <a href="https://www.google.com/maps/search/?api=1&query=Hotel+Boli+Keflavik" target="_blank" class="hover:text-[#D4A373] underline decoration-[#E8E6E1] hover:decoration-[#D4A373] underline-offset-2 transition-colors text-[#2C3E50]">KEF 機場旁 Hotel Boli</a> 休息一晚
+                                    </span>
+                                </div>
+
+                                <!-- 10/24 冰島出發 -->
+                                <div class="flex items-center justify-between text-[#2C3E50] mt-3">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">07:50</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">KEF 冰島</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#7BA7B5] mb-1 tracking-wider">阿聯酋 EK3358</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">2h 45m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg">12:35</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">OSL 奧斯陸</div></div>
+                                </div>
+
+                                <!-- Transit OSL -->
+                                <div class="flex justify-center my-2">
+                                    <span class="bg-[#F4F2ED] text-[#D4A373] text-[10px] font-bold px-3 py-1 rounded-full border border-[#E8E6E1]">
+                                        ⏱️ 奧斯陸轉機：2 小時 00 分鐘
+                                    </span>
+                                </div>
+
+                                <!-- 10/24 奧斯陸出發 -->
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">14:35</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">OSL 奧斯陸</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#7BA7B5] mb-1 tracking-wider">阿聯酋 EK160</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">6h 50m</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg">23:25</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">DXB 杜拜</div></div>
+                                </div>
+
+                                <!-- Transit DXB -->
+                                <div class="flex justify-center my-2">
+                                    <span class="bg-[#F4F2ED] text-[#D4A373] text-[10px] font-bold px-3 py-1 rounded-full border border-[#E8E6E1]">
+                                        ⏱️ 杜拜轉機：4 小時 15 分鐘
+                                    </span>
+                                </div>
+
+                                <!-- 10/25 杜拜出發 -->
+                                <div class="flex items-center justify-between text-[#2C3E50]">
+                                    <div class="text-center w-16"><div class="font-bold text-lg">03:40</div><div class="text-[10px] text-[#7F8C8D] font-bold tracking-wider">DXB 杜拜</div></div>
+                                    <div class="flex-1 flex flex-col items-center px-3">
+                                        <span class="text-[10px] font-bold text-[#7BA7B5] mb-1 tracking-wider">阿聯酋 EK366</span>
+                                        <div class="w-full h-[1px] border-t-2 border-dashed border-[#D0C9C0]"></div>
+                                        <span class="text-[10px] text-[#95A5A6] mt-1">平安飛返台灣</span>
+                                    </div>
+                                    <div class="text-center w-16"><div class="font-bold text-lg text-[#D4A373]">16:15</div><div class="text-[10px] text-[#D4A373] font-bold tracking-wider">TPE 台北 (+1)</div></div>
+                                </div>
+                            </div>
+
+                            <ul class="space-y-4 text-sm text-[#5D6D7E]">
+                                <li class="flex items-start">
+                                    <span class="font-bold w-14 flex-shrink-0 text-[#2C3E50]">10/25</span>
+                                    <span>下午 16:15 降落台北 TPE，滿載極光回憶平安歸國！🎉</span>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-[#F0EEE9] border-t border-[#E8E6E1] py-8 text-center text-[#7F8C8D] text-xs font-bold tracking-widest uppercase">
+        <p>Created for the 2026 Nordic Adventure</p>
+    </footer>
+
+    <!-- Leaflet JS & Ultra-Smooth Map Animation Script -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script>
+        // --- 劇本資料 ---
+        const journeyScript = [
+            { type: 'flight', name: '台北出發', loc: [25.0797, 121.2342] },
+            { type: 'flight', name: '杜拜轉機', loc: [25.2532, 55.3657] },
+            { type: 'flight', name: '都柏林中轉', loc: [53.4264, -6.2687] },
+            { type: 'flight', name: '抵達冰島 KEF', loc: [63.9850, -22.6056] },
+            { type: 'drive', name: '藍湖溫泉', loc: [63.8804, -22.4495] },
+            { type: 'drive', name: '雷克雅維克', loc: [64.1466, -21.9426] },
+            { type: 'drive', name: '黃金圈', loc: [64.3104, -20.3024] },
+            { type: 'drive', name: '南部瀑布群', loc: [63.5321, -19.5114] },
+            { type: 'drive', name: '教堂鎮', loc: [63.7828, -18.0514] },
+            { type: 'drive', name: '冰川湖', loc: [64.0484, -16.1794] },
+            { type: 'drive', name: '東部峽灣', loc: [65.2598, -14.0101] },
+            { type: 'drive', name: '北部鑽石圈', loc: [65.6828, -17.5502] },
+            { type: 'drive', name: '阿庫雷里', loc: [65.6835, -18.0878] },
+            { type: 'drive', name: '天空溫泉', loc: [64.1166, -21.9328] },
+            { type: 'flight', name: '前往芬蘭', loc: [60.3172, 24.9633] },
+            { type: 'flight', name: '抵達羅瓦涅米', loc: [66.5648, 25.8304] },
+            { type: 'walk', name: '聖誕老人村', loc: [66.5434, 25.8481] },
+            { type: 'train', name: '極光夜行列車', loc: [60.1719, 24.9414] },
+            { type: 'flight', name: '飛回冰島', loc: [63.9850, -22.6056] },
+            { type: 'flight', name: '奧斯陸轉機', loc: [60.1975, 11.1004] },
+            { type: 'flight', name: '抵達台灣', loc: [25.0797, 121.2342] }
+        ];
+
+        // --- 地圖初始化 (設為不可隨意滾動，作為封面) ---
+        const map = L.map('map', { 
+            zoomControl: false,
+            scrollWheelZoom: false,
+            dragging: false
+        }).setView([64.0, -10.0], 4);
+        
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; CARTO'
+        }).addTo(map);
+
+        const icons = { flight: '✈️', drive: '🚙', train: '🚂', walk: '🚶' };
+        const colors = { flight: '#7BA7B5', drive: '#D9A05B', train: '#849C8A', walk: '#D68C7A' };
+
+        let trackingMarker;
+        let drawnLayers = [];
+        let isPlaying = false;
+
+        function createVehicleIcon(type, rotation = 0) {
+            // 對飛機增加平滑的旋轉動畫屬性
+            const applyRotation = (type === 'flight') ? `transform: rotate(${rotation}deg); transition: transform 0.05s linear;` : '';
+            return L.divIcon({
+                html: `<div class="vehicle-pin" style="width: 28px; height: 28px;"><span style="display:block; ${applyRotation} margin-top:-2px;">${icons[type]}</span></div>`,
+                className: '', iconSize: [28, 28], iconAnchor: [14, 14]
+            });
+        }
+
+        // 數學運算：貝茲曲線與線性切割 (提升點數量以配合高幀率)
+        function getBezierPoints(p1, p2, numPoints = 120) {
+            const points = [];
+            const dx = p2[1] - p1[1], dy = p2[0] - p1[0];
+            const offsetLat = (p1[0] + p2[0]) / 2 + (dx * 0.15);
+            const offsetLng = (p1[1] + p2[1]) / 2 - (dy * 0.15);
+            for (let i = 0; i <= numPoints; i++) {
+                const t = i / numPoints;
+                points.push([(1-t)*(1-t)*p1[0] + 2*(1-t)*t*offsetLat + t*t*p2[0], (1-t)*(1-t)*p1[1] + 2*(1-t)*t*offsetLng + t*t*p2[1]]);
+            }
+            return points;
+        }
+
+        function getLinearPoints(p1, p2, numPoints = 80) {
+            const points = [];
+            for (let i = 0; i <= numPoints; i++) {
+                const t = i / numPoints;
+                points.push([p1[0] + (p2[0]-p1[0])*t, p1[1] + (p2[1]-p1[1])*t]);
+            }
+            return points;
+        }
+
+        function getBearing(p1, p2) {
+            const r = Math.PI / 180;
+            const y = Math.sin((p2[1]-p1[1])*r) * Math.cos(p2[0]*r);
+            const x = Math.cos(p1[0]*r)*Math.sin(p2[0]*r) - Math.sin(p1[0]*r)*Math.cos(p2[0]*r)*Math.cos((p2[1]-p1[1])*r);
+            return (Math.atan2(y, x) / r + 360) % 360;
+        }
+
+        const titleText = document.getElementById('title-text');
+        const subtitleText = document.getElementById('subtitle-text');
+        const centerTitleBox = document.getElementById('center-title');
+        
+        function showBigTitle(main, sub) {
+            titleText.innerText = main;
+            subtitleText.innerText = sub;
+            centerTitleBox.classList.remove('opacity-0');
+            setTimeout(() => centerTitleBox.classList.add('opacity-0'), 3000);
+        }
+
+        async function playJourney() {
+            if(isPlaying) return;
+            isPlaying = true;
+            
+            // 隱藏封面 UI
+            document.getElementById('cover-overlay').classList.add('opacity-0', 'pointer-events-none');
+            
+            // 清理舊的地圖圖層
+            if(trackingMarker) map.removeLayer(trackingMarker);
+            drawnLayers.forEach(layer => map.removeLayer(layer));
+            drawnLayers = [];
+            
+            const startLoc = journeyScript[0];
+            trackingMarker = L.marker(startLoc.loc, { icon: createVehicleIcon(startLoc.type) }).addTo(map);
+            showBigTitle('北歐冒險啟程', '2026.10.15 ✈️ 冰島');
+
+            for (let i = 0; i < journeyScript.length - 1; i++) {
+                const current = journeyScript[i];
+                const next = journeyScript[i+1];
+
+                // 更高幀率的分割點 (使移動非常滑順)
+                const frames = current.type === 'flight' ? 120 : 80;
+                const path = current.type === 'flight' ? getBezierPoints(current.loc, next.loc, frames) : getLinearPoints(current.loc, next.loc, frames);
+                
+                // 智慧相機運鏡：在移動前，先讓地圖飛到能涵蓋此路線的視角
+                const bounds = L.latLngBounds([current.loc, next.loc]);
+                map.flyToBounds(bounds, { 
+                    padding: [60, 60], 
+                    maxZoom: (current.type === 'walk') ? 12 : 8, 
+                    duration: 1.2,
+                    easeLinearity: 0.25
+                });
+                
+                // 等待鏡頭飛到位
+                await new Promise(r => setTimeout(r, 1400)); 
+
+                // 建立這段路線的專屬追蹤線 (先只放入起點)
+                let currentTrail = L.polyline([current.loc], { 
+                    color: colors[current.type], 
+                    weight: current.type === 'flight' ? 3 : 4, 
+                    opacity: 0.8,
+                    dashArray: current.type === 'flight' ? '6, 6' : '', // 飛機採用虛線
+                    lineCap: 'round',
+                    lineJoin: 'round'
+                }).addTo(map);
+                drawnLayers.push(currentTrail);
+
+                // 使用 requestAnimationFrame 實現 60fps 的極致流暢移動
+                await new Promise(resolve => {
+                    let p = 0;
+                    function step() {
+                        if (p < path.length) {
+                            const pos = path[p];
+                            
+                            // 更新載具角度與位置
+                            let rotation = 0;
+                            if(p < path.length - 1 && current.type === 'flight') {
+                                rotation = getBearing(pos, path[p+1]) - 45;
+                            }
+                            trackingMarker.setIcon(createVehicleIcon(current.type, rotation));
+                            trackingMarker.setLatLng(pos);
+
+                            // 直接將新座標點加入現有線段
+                            currentTrail.addLatLng(pos);
+
+                            p++;
+                            requestAnimationFrame(step);
+                        } else {
+                            resolve(); // 單段路線完成
+                        }
+                    }
+                    requestAnimationFrame(step);
+                });
+
+                // 抵達打卡點：彈出溫柔的質感告示牌
+                const popup = L.popup({ className: 'custom-popup', closeButton: false, offset: [0, -10] })
+                    .setLatLng(next.loc)
+                    .setContent(`<div class="text-center px-2 py-1"><h3 class="text-[13px] font-bold text-[#34495E]">${next.name}</h3></div>`)
+                    .openOn(map);
+
+                // 特定章節大字報
+                if(next.name === '抵達冰島 KEF' && current.type === 'flight') showBigTitle('第一章：冰封之島', '自駕環島');
+                if(next.name === '抵達羅瓦涅米') showBigTitle('第二章：尋找極光', '芬蘭極圈');
+                if(next.name === '抵達台灣') showBigTitle('The End', '滿載回憶平安歸來');
+
+                // 稍微停留欣賞打卡點
+                await new Promise(r => setTimeout(r, 1800));
+                map.closePopup(popup);
+            }
+
+            // 旅程結束
+            await new Promise(r => setTimeout(r, 2000));
+            isPlaying = false;
+            
+            // 恢復封面 UI (顯示為 Replay 按鈕)
+            const startBtn = document.getElementById('start-btn');
+            document.getElementById('cover-overlay').classList.remove('opacity-0', 'pointer-events-none');
+            
+            // 首次播放完畢後，讓按鈕顯示出來供重複播放
+            startBtn.classList.remove('opacity-0', 'pointer-events-none');
+            startBtn.innerHTML = `<span>Replay 再次回味</span><span class="text-lg">🔄</span>`;
+            
+            map.flyTo([64.0, -10.0], 4, {duration: 2});
+        }
+
+        // 綁定手動播放按鈕
+        document.getElementById('start-btn').addEventListener('click', playJourney);
+
+        // 頁面載入完成後，自動播放動畫
+        window.addEventListener('load', () => {
+            // 延遲 1 秒播放，創造類似電影開場的觀影體驗
+            setTimeout(playJourney, 1000);
+        });
+    </script>
+</body>
+</html>
